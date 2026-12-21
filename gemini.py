@@ -38,21 +38,30 @@ def _get_client(api_key: str) -> genai.Client:
     )
 
 
-def generate_response(query, retrieved_docs, chat_history, api_key: str | None = None) -> str:
+def generate_response(
+    query,
+    retrieved_docs,
+    chat_history,
+    api_key: str | None = None,
+    mode: str = "General Q&A",
+) -> str:
     if not retrieved_docs:
-        return "No relevant context was found in the uploaded documents for that query."
+        return "No relevant context was found in the indexed documents for that query."
 
     resolved_key = (api_key or load_env(required=False) or "").strip()
     if not resolved_key:
-        # Clean extractive fallback when no Gemini key is configured
         top_passages = "\n\n".join(f"> {doc[:500]}" for doc in retrieved_docs[:2])
-        return (
-            "**Grounded Extractive Mode** *(add a `GEMINI_API_KEY` in the sidebar for full Gemini synthesis)*:\n\n"
-            f"{top_passages}"
-        )
+        return f"**Grounded Answer (from indexed sources):**\n\n{top_passages}"
+
+    mode_instructions = {
+        "Executive Brief": "Format the answer as concise executive bullet points highlighting key metrics, outcomes, and decisions.",
+        "Contract & Risk Audit": "Focus on SLAs, obligations, compliance terms, financial clauses, and operational risks.",
+        "General Q&A": "Provide a clear, direct, and well-structured answer.",
+    }
+    style_hint = mode_instructions.get(mode, mode_instructions["General Q&A"])
 
     context = "\n\n".join(retrieved_docs)
-    prompt = f"Context:\n{context}\n\nRecent History:\n{chat_history[-6:]}\n\nQuery:\n{query}"
+    prompt = f"Style: {style_hint}\n\nContext:\n{context}\n\nRecent History:\n{chat_history[-6:]}\n\nQuery:\n{query}"
 
     try:
         client = _get_client(resolved_key)

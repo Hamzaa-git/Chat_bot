@@ -10,8 +10,10 @@ from load_documents import (
     documents,
     index,
     load_documents,
+    load_sample_enterprise_pack,
     reset_documents_index,
     retrieve_relevant_documents,
+    retrieve_relevant_documents_with_sources,
 )
 
 
@@ -58,3 +60,14 @@ def test_real_pdf_loading() -> None:
     assert index.ntotal >= 1
     hits = retrieve_relevant_documents("What are Hamza's GenAI projects?")
     assert len(hits) >= 1
+
+
+def test_sample_enterprise_pack_and_source_citations() -> None:
+    reset_documents_index()
+    loaded = load_sample_enterprise_pack()
+    assert len(loaded) == 2
+    results = retrieve_relevant_documents_with_sources("What is the uptime SLA and critical response time?")
+    assert len(results) >= 1
+    assert results[0]["source"] == "Enterprise_SaaS_MSA_and_SLA.txt"
+    assert 0.0 < float(results[0]["score"]) <= 1.0
+

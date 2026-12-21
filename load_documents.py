@@ -24,6 +24,7 @@ model = _load_model()
 dimension = 384  # Embedding size for all-MiniLM-L6-v2
 index = faiss.IndexFlatL2(dimension)
 documents: List[str] = []
+doc_sources: List[str] = []
 
 # OCR is used only when a page has little/no extractable text
 _OCR_MIN_TEXT_CHARS = 20
@@ -181,20 +182,59 @@ def load_image(file_path: str) -> List[str]:
     return _chunk_text(text)
 
 def load_documents(file_path: str):
-    global documents
+    global documents, doc_sources
+    filename = os.path.basename(file_path)
     file_extension = os.path.splitext(file_path)[-1].lower()
+    new_chunks: List[str] = []
     if file_extension == ".txt":
-        documents.extend(load_txt(file_path))
+        new_chunks = load_txt(file_path)
     elif file_extension == ".pdf":
-        documents.extend(load_pdf(file_path))
+        new_chunks = load_pdf(file_path)
     elif file_extension == ".docx":
-        documents.extend(load_docx(file_path))
+        new_chunks = load_docx(file_path)
     elif file_extension == ".xlsx":
-        documents.extend(load_xlsx(file_path))
+        new_chunks = load_xlsx(file_path)
     elif file_extension in {".png", ".jpg", ".jpeg"}:
-        documents.extend(load_image(file_path))
+        new_chunks = load_image(file_path)
     else:
         st.warning(f"Unsupported file type: {file_extension}")
+        return
+    documents.extend(new_chunks)
+    doc_sources.extend([filename] * len(new_chunks))
+
+
+def load_sample_enterprise_pack() -> List[str]:
+    """Load built-in commercial sample documents for instant zero-friction demos."""
+    samples = {
+        "Enterprise_SaaS_MSA_and_SLA.txt": (
+            "Master Services Agreement & Enterprise SLA Policy. "
+            "1. Service Availability: Provider guarantees 99.95% monthly uptime for all Enterprise workspaces. "
+            "Downtime exceeding 45 minutes in a calendar month entitles Customer to a 15% pro-rata service credit. "
+            "2. Support Response SLAs: Critical (P1) security or production outages receive a 15-minute initial response "
+            "and immediate Staff Engineer escalation. High (P2) issues have a 2-hour SLA; Medium (P3) have an 8-hour SLA. "
+            "3. Billing & Refunds: Duplicate invoice charges are refunded within 3 business days. Annual contracts include "
+            "a 30-day onboarding satisfaction guarantee. "
+            "4. Security & Compliance: All data is encrypted via TLS 1.3 in transit and AES-256 at rest, with SAML 2.0 SSO "
+            "and SOC2 Type II compliance reports available under NDA."
+        ),
+        "Q4_2026_Revenue_and_Ops_Brief.txt": (
+            "Q4 2026 Executive Revenue & Operations Brief. "
+            "Annual Recurring Revenue (ARR) reached $14.2M, representing +28% YoY growth driven by Enterprise tier expansion. "
+            "Net Revenue Retention (NRR) stood at 118%, with top accounts Orbit Logistics ($50.4K) and Acme FinTech ($44.0K). "
+            "Key Operational Risks: 1) API batch sync rate-limit (429) spikes during peak morning hours; "
+            "2) SAML token expiration alerts on legacy IdP configs. "
+            "Q1 2027 Action Items: Deploy automated rate-limit queuing, roll out self-serve SAML certificate rotation, "
+            "and reduce enterprise onboarding turnaround from 5 days to 24 hours."
+        ),
+    }
+    loaded_names: List[str] = []
+    for fname, content in samples.items():
+        chunks = _chunk_text(content)
+        documents.extend(chunks)
+        doc_sources.extend([fname] * len(chunks))
+        loaded_names.append(fname)
+    add_documents_to_index()
+    return loaded_names
 
 def add_documents_to_index():
     global documents
@@ -210,12 +250,23 @@ def add_documents_to_index():
 def reset_documents_index() -> None:
     index.reset()
     documents.clear()
+    doc_sources.clear()
 
-def retrieve_relevant_documents(query, top_k=15):
+
+def retrieve_relevant_documents_with_sources(query, top_k=15) -> List[Dict[str, object]]:
     if not documents:
         return []
-    # Broad/summary queries get more chunks for better coverage
     effective_k = min(len(documents), 30 if _is_broad_query(query) else top_k)
     query_embedding = model.encode([query])
     distances, indices = index.search(np.array(query_embedding, dtype=np.float32), effective_k)
-    return [documents[idx] for idx in indices[0] if 0 <= idx < len(documents)]
+    results: List[Dict[str, object]] = []
+    for dist, idx in zip(distances[0], indices[0]):
+        if 0 <= idx < len(documents):
+            similarity = round(max(0.0, min(1.0, 1.0 / (1.0 + float(dist)))), 2)
+            source_name = doc_sources[idx] if idx < len(doc_sources) else "Uploaded Document"
+            results.append({"text": documents[idx], "source": source_name, "score": similarity})
+    return results
+
+
+def retrieve_relevant_documents(query, top_k=15):
+    return [item["text"] for item in retrieve_relevant_documents_with_sources(query, top_k=top_k)]
