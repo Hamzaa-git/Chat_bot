@@ -11,7 +11,6 @@ import pandas as pd
 from sentence_transformers import SentenceTransformer
 import faiss
 import numpy as np
-import fitz
 from PIL import Image
 import pytesseract
 
@@ -106,6 +105,7 @@ def _ocr_pdf_pages(file_path: str, page_indices: List[int]) -> Dict[int, str]:
         return results
 
     try:
+        import fitz
         doc = fitz.open(file_path)
     except Exception as exc:
         st.warning(f"OCR could not open PDF pages: {exc}")
@@ -200,13 +200,16 @@ def add_documents_to_index():
     global documents
     if not documents:
         return
-    embeddings = model.encode(documents)
+    start_idx = index.ntotal
+    new_docs = documents[start_idx:]
+    if not new_docs:
+        return
+    embeddings = model.encode(new_docs)
     index.add(np.array(embeddings, dtype=np.float32))
 
 def reset_documents_index() -> None:
-    global index, documents
-    index = faiss.IndexFlatL2(dimension)
-    documents = []
+    index.reset()
+    documents.clear()
 
 def retrieve_relevant_documents(query, top_k=15):
     if not documents:

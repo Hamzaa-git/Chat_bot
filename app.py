@@ -1,139 +1,179 @@
 import os
 import streamlit as st
 from load_documents import (
-    load_documents,
     add_documents_to_index,
-    retrieve_relevant_documents,
+    documents,
+    load_documents,
     reset_documents_index,
+    retrieve_relevant_documents,
 )
 from gemini import generate_response
 from utils import load_env
 
-# Load environment variables
-load_env()
+load_env(required=False)
 
-# Set page configuration for dark theme
 st.set_page_config(
-    page_title="RAG Based with Document Upload",
-    page_icon=":robot_face:",
+    page_title="DocuMind RAG | Hamza Khan",
+    page_icon="🧠",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Apply custom CSS for dark theme
 st.markdown(
     """
     <style>
-    body { background-color: #1e1e1e; color: #ffffff; }
-    .stApp { background-color: #1e1e1e; }
-    .stTextInput input { background-color: #3e3e3e; color: #ffffff; }
-    .stButton button { background-color: #4e4e4e; color: #ffffff; }
-    .chat-bubble-user {
-        background-color: #2e4a7a;
-        border-radius: 10px;
-        padding: 10px 14px;
-        margin: 6px 0;
+    .stApp {
+        background: radial-gradient(circle at top right, #111936 0%, #090d16 55%, #070a12 100%);
+        color: #e2e8f0;
     }
-    .chat-bubble-bot {
-        background-color: #2e2e2e;
-        border-radius: 10px;
-        padding: 10px 14px;
-        margin: 6px 0;
+    section[data-testid="stSidebar"] {
+        background-color: #0d1322;
+        border-right: 1px solid #1e293b;
+    }
+    .hero-card {
+        background: linear-gradient(135deg, rgba(79,70,229,0.18), rgba(16,185,129,0.10));
+        border: 1px solid rgba(99,102,241,0.35);
+        border-radius: 14px;
+        padding: 18px 22px;
+        margin-bottom: 18px;
+    }
+    .hero-title {
+        font-size: 1.65rem;
+        font-weight: 700;
+        color: #f8fafc;
+        margin: 0;
+    }
+    .hero-sub {
+        font-size: 0.9rem;
+        color: #94a3b8;
+        margin-top: 4px;
+    }
+    .pill {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        background: rgba(99,102,241,0.2);
+        color: #a5b4fc;
+        border: 1px solid rgba(99,102,241,0.35);
+        margin-right: 6px;
     }
     </style>
     """,
-    unsafe_allow_html=True
+    unsafe_allow_html=True,
 )
 
-# Streamlit App
-def main():
-    st.title("RAG Document Q&A ChatBot")
 
-    # Sidebar for file uploads
-    st.sidebar.header("Upload Documents")
-    uploaded_files = st.sidebar.file_uploader(
-        "Upload .txt, .pdf, .docx, .xlsx, .png, .jpg, or .jpeg files",
-        type=["txt", "pdf", "docx", "xlsx", "png", "jpg", "jpeg"],
-        accept_multiple_files=True
+def main():
+    st.markdown(
+        """
+        <div class="hero-card">
+            <span class="pill">FAISS Semantic Search</span>
+            <span class="pill">all-MiniLM-L6-v2</span>
+            <span class="pill">OCR Fallback</span>
+            <span class="pill">Gemini RAG</span>
+            <h1 class="hero-title">DocuMind — Multi-Format RAG Document Q&amp;A</h1>
+            <p class="hero-sub">Upload PDFs, DOCX, Excel, TXT, or Images and ask grounded questions with inspectable source chunks.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    # Track already-indexed files to prevent duplicate indexing on Streamlit reruns
     if "processed_files" not in st.session_state:
         st.session_state.processed_files = set()
-
-    if st.sidebar.button("Clear Indexed Documents"):
-        reset_documents_index()
-        st.session_state.processed_files = set()
-        st.sidebar.success("Indexed document store cleared. Upload new files to build a fresh index.")
-        st.rerun()
-
-    if uploaded_files:
-        os.makedirs("temp", exist_ok=True)
-        new_files = 0
-        for uploaded_file in uploaded_files:
-            if uploaded_file.name in st.session_state.processed_files:
-                continue
-            file_path = f"temp/{uploaded_file.name}"
-            with open(file_path, "wb") as f:
-                f.write(uploaded_file.read())
-            load_documents(file_path)
-            st.session_state.processed_files.add(uploaded_file.name)
-            new_files += 1
-        if new_files > 0:
-            add_documents_to_index()
-            st.sidebar.success(f"{new_files} new file(s) processed and added to the index!")
-        else:
-            st.sidebar.info("All uploaded files are already indexed.")
-
-    # Show indexed files list in sidebar
-    if st.session_state.get("processed_files"):
-        st.sidebar.markdown("**Indexed files:**")
-        for fname in sorted(st.session_state.processed_files):
-            st.sidebar.markdown(f"- {fname}")
-
-    # Initialize chat history
     if "history" not in st.session_state:
         st.session_state.history = []
 
-    # Chat interface
-    st.header("Chat")
+    with st.sidebar:
+        st.header("Document Workspace")
+        api_key_input = st.text_input(
+            "Gemini API Key (optional)",
+            type="password",
+            help="Leave blank to use .env/secrets or Grounded Extractive fallback mode.",
+        )
 
-    # Display full conversation history
+        uploaded_files = st.file_uploader(
+            "Upload Documents",
+            type=["txt", "pdf", "docx", "xlsx", "png", "jpg", "jpeg"],
+            accept_multiple_files=True,
+        )
+
+        if uploaded_files:
+            os.makedirs("temp", exist_ok=True)
+            new_files = 0
+            for uploaded_file in uploaded_files:
+                if uploaded_file.name in st.session_state.processed_files:
+                    continue
+                file_path = f"temp/{uploaded_file.name}"
+                with open(file_path, "wb") as f:
+                    f.write(uploaded_file.read())
+                load_documents(file_path)
+                st.session_state.processed_files.add(uploaded_file.name)
+                new_files += 1
+            if new_files > 0:
+                add_documents_to_index()
+                st.success(f"Indexed {new_files} new file(s) ({len(documents)} total chunks).")
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            if st.button("Reset Index", use_container_width=True):
+                reset_documents_index()
+                st.session_state.processed_files = set()
+                st.rerun()
+        with col_b:
+            if st.button("Clear Chat", use_container_width=True):
+                st.session_state.history = []
+                st.rerun()
+
+        st.divider()
+        st.caption(f"**Indexed Files ({len(st.session_state.processed_files)}) • Chunks ({len(documents)})**")
+        for fname in sorted(st.session_state.processed_files):
+            st.markdown(f"- `{fname}`")
+
+    # Quick prompt chips
+    c1, c2, c3 = st.columns(3)
+    quick_prompt = None
+    if c1.button("Summarize this document", use_container_width=True):
+        quick_prompt = "Summarize the key points of this document."
+    if c2.button("List key skills or metrics", use_container_width=True):
+        quick_prompt = "What are the key skills, technologies, or metrics mentioned?"
+    if c3.button("Extract action items", use_container_width=True):
+        quick_prompt = "What are the main findings or action items?"
+
+    # Render chat history
     for entry in st.session_state.history:
         if "user" in entry:
-            st.markdown(
-                f'<div class="chat-bubble-user">🧑 <strong>You:</strong> {entry["user"]}</div>',
-                unsafe_allow_html=True,
-            )
+            with st.chat_message("user"):
+                st.markdown(entry["user"])
         elif "bot" in entry:
-            st.markdown(
-                f'<div class="chat-bubble-bot">🤖 <strong>Chatbot:</strong> {entry["bot"]}</div>',
-                unsafe_allow_html=True,
-            )
+            with st.chat_message("assistant"):
+                st.markdown(entry["bot"])
+                if entry.get("sources"):
+                    with st.expander(f"View {len(entry['sources'])} Retrieved Context Chunks"):
+                        for idx, src in enumerate(entry["sources"], 1):
+                            st.caption(f"**Chunk {idx}**")
+                            st.write(src)
 
-    user_query = st.text_input("Enter your query:", key="user_query")
-    col1, col2 = st.columns([1, 6])
-    with col1:
-        send = st.button("Send")
-    with col2:
-        if st.button("Clear Chat"):
-            st.session_state.history = []
-            st.rerun()
+    chat_input = st.chat_input("Ask anything about your uploaded documents...")
+    user_query = quick_prompt or chat_input
 
-    if send:
+    if user_query:
         if not st.session_state.processed_files:
-            st.warning("Please upload at least one document before querying.")
-        elif user_query.strip():
+            st.warning("Please upload at least one document in the sidebar first.")
+        else:
             retrieved_docs = retrieve_relevant_documents(user_query)
             st.session_state.history.append({"user": user_query})
-            bot_response = generate_response(user_query, retrieved_docs, st.session_state.history)
-            st.session_state.history.append({"bot": bot_response})
+            bot_response = generate_response(
+                user_query,
+                retrieved_docs,
+                st.session_state.history,
+                api_key=api_key_input or None,
+            )
+            st.session_state.history.append({"bot": bot_response, "sources": retrieved_docs[:4]})
             st.rerun()
 
+
 if __name__ == "__main__":
-    # Ensure the temp directory exists
-    if not os.path.exists("temp"):
-        os.makedirs("temp")
-    
-    # Run Streamlit app
+    os.makedirs("temp", exist_ok=True)
     main()
