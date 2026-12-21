@@ -1,5 +1,13 @@
 import os
 import streamlit as st
+
+st.set_page_config(
+    page_title="DocuMind RAG | Document Intelligence",
+    page_icon="🧠",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
 from load_documents import (
     add_documents_to_index,
     documents,
@@ -11,13 +19,6 @@ from gemini import generate_response
 from utils import load_env
 
 load_env(required=False)
-
-st.set_page_config(
-    page_title="DocuMind RAG | Document Intelligence",
-    page_icon="🧠",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
 
 st.markdown(
     """
