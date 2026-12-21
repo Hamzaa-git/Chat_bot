@@ -323,7 +323,7 @@ def main():
                 st.markdown(entry["user"])
         elif "bot" in entry:
             with st.chat_message("assistant"):
-                st.markdown(entry["bot"])
+                st.markdown(entry["bot"].replace("$", "\\$"))
                 if entry.get("sources"):
                     with st.expander(f"Verified Sources ({len(entry['sources'])} matched passages)"):
                         for s in entry["sources"]:
@@ -332,7 +332,7 @@ def main():
                                 f'<div class="src-meta">{s["source"]} &bull; {pct}% relevance</div>',
                                 unsafe_allow_html=True,
                             )
-                            st.write(s["text"])
+                            st.text(s["text"])
 
     chat_input = st.chat_input("Ask a question about your contracts, reports, or policies...")
     user_query = quick_prompt or chat_input
